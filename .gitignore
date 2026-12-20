@@ -5,3 +5,14 @@ backend/.env
 frontend/node_modules/
 frontend/dist/
 .env
+# AWS SAM build files
+.aws-sam/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/
+
+# Environment variables
+.env
