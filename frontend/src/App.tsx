@@ -1,4 +1,6 @@
 import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
+const FixedMapContainer = MapContainer as any;
+const FixedTileLayer = TileLayer as any;
 import "leaflet/dist/leaflet.css";
 import { useState, type FormEvent } from "react";
 import {
@@ -333,23 +335,24 @@ async function compareCity() {
     <h2>Air Quality Location Map</h2>
 
     <div style={{ height: "400px", width: "100%" }}>
-      <MapContainer
+      <FixedMapContainer
         center={[selected.latitude, selected.longitude]}
         zoom={11}
         style={{ height: "100%", width: "100%" }}
         key={`${selected.latitude}-${selected.longitude}`}
       >
-        <TileLayer
+        <FixedTileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        />
+        >
+          </FixedTileLayer>
 
         <Marker position={[selected.latitude, selected.longitude]}>
           <Popup>
             {selected.name}, {selected.country}
           </Popup>
         </Marker>
-      </MapContainer>
+      </FixedMapContainer>
     </div>
 
     <p>Map data © OpenStreetMap contributors.</p>
