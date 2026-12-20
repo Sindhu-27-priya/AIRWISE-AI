@@ -1,208 +1,52 @@
 
 @import "tailwindcss";
 
-:root {
-  font-family: Inter, "Segoe UI", Arial, sans-serif;
-  color: #e5edf7;
-  background: #07111f;
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
+@theme {
+  --font-sans: "Inter", "Segoe UI", Arial, sans-serif;
 }
 
-* {
-  box-sizing: border-box;
-}
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
 
-html {
-  scroll-behavior: smooth;
-}
+  html {
+    scroll-behavior: smooth;
+  }
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  background:
-    radial-gradient(ellipse at 10% 0%, #123b4b 0%, transparent 35%),
-    radial-gradient(ellipse at 90% 15%, #12302e 0%, transparent 30%),
-    #07111f !important;
-  color: #e5edf7 !important;
-}
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    font-family: var(--font-sans);
+    color: #244238;
+    background: #f1f8f4;
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+  }
 
-main {
-  max-width: 1250px !important;
-  padding: 45px 24px !important;
-  color: #e5edf7 !important;
-}
+  button {
+    cursor: pointer;
+  }
 
-header {
-  padding: 28px 0 !important;
-  border-bottom: 1px solid #24394b;
-  margin-bottom: 30px !important;
-}
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
 
-header h1 {
-  font-size: clamp(36px, 6vw, 58px) !important;
-  font-weight: 850;
-  letter-spacing: -2px;
-  background: linear-gradient(90deg, #5eead4, #38bdf8, #a3e635);
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent !important;
-  margin-bottom: 8px;
-}
+  input,
+  button {
+    font: inherit;
+  }
 
-header p {
-  color: #9db1c5;
-  font-size: 16px;
-}
-
-h2 {
-  color: #e5f4ff;
-  font-size: 23px;
-  font-weight: 750;
-  letter-spacing: -0.5px;
-  margin-top: 0;
-}
-
-h3 {
-  color: #5eead4;
-}
-
-p {
-  color: #a9bacb;
-  line-height: 1.7;
-}
-
-section {
-  background: rgba(15, 31, 49, 0.88) !important;
-  border: 1px solid #294257 !important;
-  border-radius: 20px !important;
-  padding: 25px !important;
-  margin-top: 24px !important;
-  box-shadow: 0 12px 35px rgba(0, 0, 0, 0.2);
-  backdrop-filter: blur(12px);
-}
-
-input {
-  background: #0b1b2b !important;
-  color: #f1f5f9 !important;
-  border: 1px solid #36546a !important;
-  border-radius: 12px !important;
-  padding: 14px 16px !important;
-  outline: none;
-  transition: 0.2s ease;
-}
-
-input::placeholder {
-  color: #8297aa;
-}
-
-input:focus {
-  border-color: #2dd4bf !important;
-  box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.15);
-}
-
-button {
-  border-radius: 11px !important;
-  font-weight: 650;
-  transition: transform 0.2s, background 0.2s, box-shadow 0.2s;
-}
-
-button:hover:not(:disabled) {
-  transform: translateY(-2px);
-  filter: brightness(1.13);
-  box-shadow: 0 7px 20px rgba(45, 212, 191, 0.13);
-}
-
-button:disabled {
-  opacity: 0.55;
-  cursor: not-allowed !important;
-}
-
-section > button {
-  background: #132b3e !important;
-  color: #e5edf7 !important;
-  border: 1px solid #36546a !important;
-}
-
-section > button:hover {
-  border-color: #2dd4bf !important;
-}
-
-section div[style*="grid"] > div {
-  background: linear-gradient(145deg, #142d40, #0d2031) !important;
-  border: 1px solid #2b485c;
-  border-radius: 16px !important;
-  padding: 20px !important;
-}
-
-section div[style*="grid"] h2 {
-  color: #5eead4 !important;
-  font-size: 27px;
-}
-
-section div[style*="grid"] p {
-  color: #a9bacb !important;
-}
-
-section div[style*="grid"] h3 {
-  color: #5eead4 !important;
-}
-
-section div[style*="400px"] {
-  overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid #36546a;
+  #root {
+    min-height: 100vh;
+  }
 }
 
 .leaflet-container {
-  border-radius: 14px;
-  background: #102536;
+  width: 100%;
+  height: 100%;
+  border-radius: 16px;
   z-index: 1;
-}
-
-.recharts-cartesian-axis-tick-value {
-  fill: #a9bacb;
-}
-
-.recharts-legend-item-text {
-  color: #dce8f2 !important;
-}
-
-.recharts-cartesian-grid line {
-  stroke: #294257;
-}
-
-footer {
-  border-top: 1px solid #294257 !important;
-  text-align: center;
-  padding: 25px !important;
-}
-
-@media (max-width: 650px) {
-  main {
-    padding: 22px 14px !important;
-  }
-
-  section {
-    padding: 17px !important;
-    border-radius: 15px !important;
-  }
-
-  header h1 {
-    font-size: 38px !important;
-  }
-
-  h2 {
-    font-size: 20px;
-  }
-
-  input {
-    width: 100%;
-    min-width: 0 !important;
-  }
-
-  section div[style*="400px"] {
-    height: 320px !important;
-  }
 }
