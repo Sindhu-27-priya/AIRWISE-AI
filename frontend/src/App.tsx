@@ -2,7 +2,10 @@ import { MapContainer, TileLayer, Marker, Popup } from "react-leaflet";
 const FixedMapContainer = MapContainer as any;
 const FixedTileLayer = TileLayer as any;
 import "leaflet/dist/leaflet.css";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import { supabase } from "./supabase";
+import Auth from "./Auth";
+import type { Session } from "@supabase/supabase-js";
 import {
   LineChart,
   Line,
@@ -14,6 +17,7 @@ import {
   Legend,
 } from "recharts";
 import api from "./services/api";
+import { jsPDF } from "jspdf";
 
 interface Location {
   name: string;
@@ -88,6 +92,24 @@ function getAQIRecommendation(aqi: number) {
 }
 
 function App() {
+  const [session, setSession] = useState<Session | null>(null);
+const [authLoading, setAuthLoading] = useState(true);
+
+useEffect(() => {
+  supabase.auth.getSession().then(({ data }) => {
+    setSession(data.session);
+    setAuthLoading(false);
+  });
+
+  const {
+    data: { subscription },
+  } = supabase.auth.onAuthStateChange((_event, session) => {
+    setSession(session);
+    setAuthLoading(false);
+  });
+
+  return () => subscription.unsubscribe();
+}, []);
   const [city, setCity] = useState("");
   const [locations, setLocations] = useState<Location[]>([]);
   const [selected, setSelected] = useState<Location | null>(null);
@@ -98,6 +120,85 @@ const [comparisonAir, setComparisonAir] = useState<AirQuality | null>(null);
 const [comparisonLocation, setComparisonLocation] = useState<Location | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [favorites, setFavorites] = useState<Location[]>([]);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [aqiThreshold, setAqiThreshold] = useState(100);
+  const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [alertMessage, setAlertMessage] = useState("");
+  const [historyRows, setHistoryRows] = useState<any[]>([]);
+  const [featureMessage, setFeatureMessage] = useState("");
+
+  async function loadUserFeatures(userId: string) {
+    const [favoriteResult, preferenceResult, historyResult] = await Promise.all([
+      supabase.from("favorites").select("*").eq("user_id", userId).order("created_at", { ascending: false }),
+      supabase.from("alert_preferences").select("*").eq("user_id", userId).maybeSingle(),
+      supabase.from("aqi_history").select("*").eq("user_id", userId).order("recorded_at", { ascending: false }).limit(10),
+    ]);
+
+    if (!favoriteResult.error) {
+      setFavorites(favoriteResult.data.map((item: any) => ({
+        name: item.city_name,
+        country: item.country,
+        latitude: Number(item.latitude),
+        longitude: Number(item.longitude),
+      })));
+    }
+    if (preferenceResult.data) {
+      setAqiThreshold(preferenceResult.data.aqi_threshold ?? 100);
+      setAlertsEnabled(preferenceResult.data.alerts_enabled ?? true);
+    }
+    if (!historyResult.error) setHistoryRows(historyResult.data ?? []);
+  }
+
+  useEffect(() => {
+    if (session?.user.id) loadUserFeatures(session.user.id);
+  }, [session?.user.id]);
+
+  async function toggleFavorite() {
+    if (!session || !selected) return;
+    setFeatureMessage("");
+    if (isFavorite) {
+      const { error } = await supabase.from("favorites")
+        .delete()
+        .eq("user_id", session.user.id)
+        .eq("city_name", selected.name)
+        .eq("latitude", selected.latitude)
+        .eq("longitude", selected.longitude);
+      if (error) setFeatureMessage(`Could not remove favorite: ${error.message}`);
+      else {
+        setIsFavorite(false);
+        setFavorites((old) => old.filter((item) =>
+          !(item.name === selected.name && item.latitude === selected.latitude && item.longitude === selected.longitude)
+        ));
+        setFeatureMessage("Removed from favorites.");
+      }
+    } else {
+      const { error } = await supabase.from("favorites").insert({
+        user_id: session.user.id,
+        city_name: selected.name,
+        country: selected.country ?? "",
+        latitude: selected.latitude,
+        longitude: selected.longitude,
+      });
+      if (error) setFeatureMessage(`Could not save favorite: ${error.message}`);
+      else {
+        setIsFavorite(true);
+        setFavorites((old) => [...old, selected]);
+        setFeatureMessage("Location saved to favorites.");
+      }
+    }
+  }
+
+  async function saveAlertSettings() {
+    if (!session) return;
+    const { error } = await supabase.from("alert_preferences").upsert({
+      user_id: session.user.id,
+      aqi_threshold: aqiThreshold,
+      alerts_enabled: alertsEnabled,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: "user_id" });
+    setFeatureMessage(error ? `Could not save alert settings: ${error.message}` : "Alert settings saved.");
+  }
 
   async function searchCity(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -157,6 +258,36 @@ const [comparisonLocation, setComparisonLocation] = useState<Location | null>(nu
 
       setAir(airResponse.data);
       setForecast(forecastResponse.data);
+
+      const favoriteMatch = favorites.some((item) =>
+        item.name === location.name &&
+        item.latitude === location.latitude &&
+        item.longitude === location.longitude
+      );
+      setIsFavorite(favoriteMatch);
+
+      if (session?.user.id) {
+        const { error: historyError } = await supabase.from("aqi_history").insert({
+          user_id: session.user.id,
+          city_name: location.name,
+          us_aqi: airResponse.data.current.us_aqi,
+          european_aqi: airResponse.data.current.european_aqi,
+          pm2_5: airResponse.data.current.pm2_5,
+          pm10: airResponse.data.current.pm10,
+        });
+        if (!historyError) {
+          const { data } = await supabase.from("aqi_history")
+            .select("*").eq("user_id", session.user.id)
+            .order("recorded_at", { ascending: false }).limit(10);
+          setHistoryRows(data ?? []);
+        }
+
+        if (alertsEnabled && airResponse.data.current.us_aqi >= aqiThreshold) {
+          setAlertMessage(`AQI alert: ${location.name} has a US AQI of ${airResponse.data.current.us_aqi}, at or above your threshold of ${aqiThreshold}.`);
+        } else {
+          setAlertMessage("");
+        }
+      }
     } catch {
       setError("Unable to retrieve air-quality or forecast data. Check the backend.");
     } finally {
@@ -213,6 +344,129 @@ async function compareCity() {
       pm2_5: forecast.hourly.pm2_5[index],
     })) ?? [];
 
+  function downloadPDFReport() {
+    if (!selected || !air) return;
+
+    const pdf = new jsPDF();
+    const recommendation = getAQIRecommendation(air.current.us_aqi);
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const margin = 16;
+    let y = 20;
+
+    pdf.setFontSize(20);
+    pdf.setTextColor(15, 118, 110);
+    pdf.text("AIRWISE AI - Air Quality Report", margin, y);
+    y += 10;
+
+    pdf.setFontSize(11);
+    pdf.setTextColor(45, 55, 72);
+    pdf.text(`Location: ${selected.name}, ${selected.country ?? "Unknown country"}`, margin, y);
+    y += 7;
+    pdf.text(`Coordinates: ${selected.latitude}, ${selected.longitude}`, margin, y);
+    y += 7;
+    pdf.text(`Generated: ${new Date().toLocaleString()}`, margin, y);
+    y += 11;
+
+    pdf.setFontSize(14);
+    pdf.setTextColor(15, 118, 110);
+    pdf.text("Current Air Quality", margin, y);
+    y += 8;
+
+    pdf.setFontSize(11);
+    pdf.setTextColor(45, 55, 72);
+    const currentDetails = [
+      `US AQI: ${air.current.us_aqi}`,
+      `European AQI: ${air.current.european_aqi}`,
+      `PM2.5: ${air.current.pm2_5} micrograms/m3`,
+      `PM10: ${air.current.pm10} micrograms/m3`,
+      `Carbon Monoxide: ${air.current.carbon_monoxide} micrograms/m3`,
+      `Nitrogen Dioxide: ${air.current.nitrogen_dioxide} micrograms/m3`,
+      `Sulphur Dioxide: ${air.current.sulphur_dioxide} micrograms/m3`,
+      `Ozone: ${air.current.ozone} micrograms/m3`,
+      `Provider time: ${air.current.time}`,
+      `Source: ${air.source}`,
+    ];
+    currentDetails.forEach((line) => {
+      pdf.text(line, margin, y);
+      y += 7;
+    });
+
+    y += 4;
+    pdf.setFontSize(14);
+    pdf.setTextColor(15, 118, 110);
+    pdf.text("Health Recommendation", margin, y);
+    y += 8;
+
+    pdf.setFontSize(11);
+    pdf.setTextColor(45, 55, 72);
+    const recommendationLines = pdf.splitTextToSize(
+      `${recommendation.category}: ${recommendation.message}`,
+      pageWidth - margin * 2
+    );
+    pdf.text(recommendationLines, margin, y);
+    y += recommendationLines.length * 6 + 3;
+
+    const noteLines = pdf.splitTextToSize(
+      "Recommendations are based on the US AQI scale, not India's CPCB AQI scale. This report is informational and does not replace official health guidance.",
+      pageWidth - margin * 2
+    );
+    pdf.text(noteLines, margin, y);
+    y += noteLines.length * 6 + 7;
+
+    if (forecast) {
+      if (y > 245) {
+        pdf.addPage();
+        y = 20;
+      }
+      pdf.setFontSize(14);
+      pdf.setTextColor(15, 118, 110);
+      pdf.text("Hourly Forecast (first 24 hours)", margin, y);
+      y += 8;
+
+      pdf.setFontSize(9);
+      pdf.setTextColor(45, 55, 72);
+      const forecastRows = forecast.hourly.time.slice(0, 24).map((time, index) =>
+        `${time.replace("T", " ")} | US AQI: ${forecast.hourly.us_aqi[index]} | PM2.5: ${forecast.hourly.pm2_5[index]}`
+      );
+      forecastRows.forEach((line) => {
+        if (y > 280) {
+          pdf.addPage();
+          y = 20;
+        }
+        pdf.text(line, margin, y);
+        y += 6;
+      });
+      const forecastNote = forecast.data_type || "Forecast values are model predictions.";
+      if (y > 275) {
+        pdf.addPage();
+        y = 20;
+      }
+      pdf.text(pdf.splitTextToSize(forecastNote, pageWidth - margin * 2), margin, y);
+    }
+
+    const safeCityName = selected.name.replace(/[^a-z0-9-_]/gi, "_");
+    pdf.save(`AIRWISE_AI_${safeCityName}_AQI_Report.pdf`);
+  }
+
+  if (authLoading) {
+    return (
+      <div style={{
+        minHeight: "100vh",
+        display: "grid",
+        placeItems: "center",
+        background: "#f1f8f4",
+        color: "#244b3b",
+        fontFamily: "Arial, sans-serif"
+      }}>
+        Loading AIRWISE AI...
+      </div>
+    );
+  }
+
+  if (!session) {
+    return <Auth onLogin={() => {}} />;
+  }
+
   return (
     <main
       style={{
@@ -223,12 +477,95 @@ async function compareCity() {
         color: "#0f172a",
       }}
     >
-      <header style={{ marginBottom: "30px" }}>
-        <h1 style={{ color: "#0f766e", fontSize: "36px" }}>
-          AIRWISE AI
-        </h1>
-        <p>Air Quality Intelligence and Outdoor Activity Planning</p>
+      <header style={{
+        marginBottom: "30px",
+        display: "flex",
+        justifyContent: "space-between",
+        alignItems: "center",
+        gap: "16px",
+        flexWrap: "wrap"
+      }}>
+        <div>
+          <h1 style={{ color: "#0f766e", fontSize: "36px", marginBottom: "8px" }}>
+            AIRWISE AI
+          </h1>
+          <p>Air Quality Intelligence and Outdoor Activity Planning</p>
+        </div>
+
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "12px",
+          flexWrap: "wrap"
+        }}>
+          <span style={{ color: "#334155", fontSize: "14px" }}>
+            Welcome, {session.user.user_metadata?.full_name || session.user.email}
+          </span>
+          <button
+            onClick={async () => {
+              const { error } = await supabase.auth.signOut();
+              if (error) {
+                setError("Unable to log out. Please try again.");
+              }
+            }}
+            style={{
+              padding: "10px 16px",
+              background: "#16845c",
+              color: "white",
+              border: "none",
+              borderRadius: "8px",
+              cursor: "pointer"
+            }}
+          >
+            Logout
+          </button>
+        </div>
       </header>
+
+      <section style={{ marginBottom: "22px", padding: "20px", background: "#e8f5ee", borderRadius: "12px" }}>
+        <h2 style={{ marginTop: 0 }}>Your AIRWISE AI tools</h2>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "18px" }}>
+          <div>
+            <h3>Saved locations</h3>
+            {favorites.length === 0 ? <p>No favorites yet. Search for a city and save it.</p> : favorites.map((item, index) => (
+              <button key={`${item.name}-${item.latitude}-${index}`} onClick={() => selectLocation(item)}
+                style={{ display: "block", width: "100%", textAlign: "left", marginBottom: "7px", padding: "9px", border: "1px solid #b7d8c5", borderRadius: "7px", background: "white", cursor: "pointer" }}>
+                {item.name}{item.country ? `, ${item.country}` : ""}
+              </button>
+            ))}
+          </div>
+          <div>
+            <h3>AQI alert settings</h3>
+            <label style={{ display: "block", marginBottom: "10px" }}>
+              <input type="checkbox" checked={alertsEnabled} onChange={(event) => setAlertsEnabled(event.target.checked)} /> Enable in-app AQI alerts
+            </label>
+            <label style={{ display: "block", marginBottom: "10px" }}>
+              Alert when US AQI reaches: <strong>{aqiThreshold}</strong>
+            </label>
+            <input type="range" min="25" max="300" step="5" value={aqiThreshold}
+              onChange={(event) => setAqiThreshold(Number(event.target.value))} style={{ width: "100%" }} />
+            <button onClick={saveAlertSettings} style={{ marginTop: "10px", padding: "9px 14px", background: "#16845c", color: "white", border: 0, borderRadius: "7px", cursor: "pointer" }}>
+              Save alert settings
+            </button>
+          </div>
+          <div>
+            <h3>Recent AQI history</h3>
+            {historyRows.length === 0 ? <p>Your AQI searches will appear here.</p> : historyRows.slice(0, 5).map((item, index) => (
+              <p key={item.id ?? index} style={{ margin: "7px 0" }}>
+                <strong>{item.city_name}</strong>: AQI {item.us_aqi}
+                <br /><small>{new Date(item.recorded_at).toLocaleString()}</small>
+              </p>
+            ))}
+          </div>
+        </div>
+        {featureMessage && <p style={{ color: "#166534" }}>{featureMessage}</p>}
+      </section>
+
+      {alertMessage && (
+        <div role="alert" style={{ padding: "14px", marginBottom: "18px", background: "#fff1f0", border: "1px solid #f3b4ad", color: "#9f2d20", borderRadius: "9px" }}>
+          <strong>{alertMessage}</strong>
+        </div>
+      )}
 
       <section
         style={{
@@ -402,6 +739,26 @@ async function compareCity() {
           </p>
           <p>{air.data_type}</p>
           <p>{air.aqi_note}</p>
+
+          <button onClick={toggleFavorite} style={{ padding: "10px 16px", background: isFavorite ? "#64748b" : "#16845c", color: "white", border: 0, borderRadius: "8px", cursor: "pointer" }}>
+            {isFavorite ? "Remove from Favorites" : "★ Add to Favorites"}
+          </button>
+
+          <button
+            onClick={downloadPDFReport}
+            style={{
+              marginLeft: "10px",
+              marginTop: "8px",
+              padding: "10px 16px",
+              background: "#0f766e",
+              color: "white",
+              border: 0,
+              borderRadius: "8px",
+              cursor: "pointer",
+            }}
+          >
+            Download PDF Report
+          </button>
 
 <div
   style={{
