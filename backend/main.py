@@ -1,8 +1,16 @@
+
 import httpx
-from fastapi import Query, HTTPException
-from fastapi import FastAPI
+from fastapi import FastAPI, Query, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
+# Initialize FastAPI application
+app = FastAPI(
+    title="AIRWISE AI",
+    description="Air Quality Intelligence and Outdoor Activity Planning",
+    version="1.0.0"
+)
+
+# Configure CORS for local and deployed frontend
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -14,6 +22,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# Home endpoint
 @app.get("/")
 def home():
     return {
@@ -22,6 +32,7 @@ def home():
     }
 
 
+# Health check endpoint
 @app.get("/api/health")
 def health():
     return {
@@ -29,6 +40,8 @@ def health():
         "status": "healthy"
     }
 
+
+# Current air quality endpoint
 @app.get("/api/air-quality")
 async def get_air_quality(
     latitude: float = Query(..., ge=-90, le=90),
@@ -72,6 +85,8 @@ async def get_air_quality(
             detail=f"Air quality data provider error: {str(error)}"
         )
 
+
+# Search city/location endpoint
 @app.get("/api/search-location")
 async def search_location(
     name: str = Query(..., min_length=2)
@@ -112,6 +127,8 @@ async def search_location(
             detail=f"Location provider error: {str(error)}"
         )
 
+
+# Air quality forecast endpoint
 @app.get("/api/forecast")
 async def get_air_quality_forecast(
     latitude: float = Query(..., ge=-90, le=90),
